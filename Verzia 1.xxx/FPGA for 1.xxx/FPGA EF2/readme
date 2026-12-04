@@ -5,4 +5,5 @@ IMPORTANT: Install frst bootloader v0.8 or higer.
 1. FPGA EF2L45 directory with project - Anlogic TD (for windows users, IMPORTANT use version TD_4.6.8_SP1_116866_NL.msi)
 2. PROGRAMER - The schema and flash file is stm32f103c8t6. 
 3. To program the EF2L45 FPGA, you need to use a programmer and install the Anlogic TD development environment.
+   Or modify the oscilloscope board and use an F1C100 microprocessor to program the FPGA.
 4. EF2 fnirsi backup.bin - original FNIRSI FPGA firmware for FPGA flash
