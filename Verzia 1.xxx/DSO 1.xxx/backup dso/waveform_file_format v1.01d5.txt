@@ -1,0 +1,194 @@
+WAVEFORM FILE FORMAT (.wav in \waveforms\)   -   firmware v1.01d5, file version 0x01000002 (1.0.0.2)
+=====================================================================================================
+
+Source: scope_functions.c  scope_prepare_setup_for_file()   (SAVE WAVE)
+                           scope_restore_setup_from_file()  (load in the viewer)
+                           scope_check_waveform_file()      (checksum)
+                           scope_save_view_item_file() / scope_load_trace_data()
+        variables.h        VIEW_NUMBER_OF_SETTINGS, *_SETTING_OFFSET, WAVEFORM_FILE_VERSION, SAMPLE_COUNT
+
+File layout (total 33724 bytes = 0x83BC)
+-----------------------------------------
+   0x0000 - 0x03BF     960 bytes   setup: 240 x 32 bit words, little endian (VIEW_NUMBER_OF_SETTINGS = 240)
+   0x03C0 - 0x43BD   16382 bytes   channel 1 samples (SAMPLE_COUNT = MAX_SAMPLE_BUFFER_SIZE = 16382)
+   0x43BE - 0x83BB   16382 bytes   channel 2 samples
+
+ - The file size is always the same; the sample blocks are always 16382 bytes, also for a shorter record
+   (Memory 3000..12000). Only the first fpgasettings.totalsamples bytes of each block are the record.
+ - The record length is NOT stored in the file. The viewer shows the file with the record length that is
+   set in the scope at that moment (fpgasettings.totalsamples).
+ - Samples are single bytes: the 8 bit ADC code (0..255) of the trace buffer (channel1tracebuffer /
+   channel2tracebuffer). The 12 bit rest of the ADC core calibration (v1.01d3) is NOT saved; it is cleared
+   on load (acal_frac_clear).
+ - HW peak detect record (FPGA 0x2050 port, v1.00y2): the bytes are pairs {max, min} as delivered by the FPGA.
+ - Logger roll record (v1.00z0, 0x2050 port, long_mode = 1): the column ring is put in file order before save
+   (scope_roll_linearize): byte 0 = oldest column. Count of columns and the shown part are in words 90 / 91.
+ - Only words 0..239 of the setup are written; settings sector words 240..255 are not in the file.
+ - NOT in the wave file: decoder settings (SD sector 711), ADC core calibration A/B (sector 708), input
+   calibration, FPGA settings (hold-off, ADC capture stage ...), Bode / spectrum settings, the RTC time stamp
+   (the time stamp is only in the thumbnail file \waveforms\wav_thumbnails.sys, after the 0 behind the file name).
+
+Checksum (word 0)
+-----------------
+ checksum = sum of setup words 1..239 (all words, also the unused 0 ones)
+          + sum of the first 750 32 bit words of each sample block (= the first 3000 bytes of CH1 and CH2,
+            read as little endian uint32), 32 bit wrap-around
+ Only the first 3000 samples per channel are covered by the checksum, the rest of the record is not.
+ On load: version check first (word 1 != 0x01000002 -> "Waveform file version mismatch" + both FW versions shown,
+ samples not loaded; note: the setup is already copied into the settings at that moment), then the samples are
+ read and the checksum checked ("Waveform file checksum error" -> the item is removed from the list and the file
+ deleted).
+
+Setup words (word index = byte offset / 4). Unused words are 0.
+-------------------------------------------------------------------
+ Word  Byte(dec) Byte(hex)  Value                                   Notes
+ ----  --------- ---------  -------------------------------------   ------------------------------------------
+    0       0    0x000      Checksum                                see above
+    1       4    0x004      File version                            0x01000002 (bytes 02 00 00 01)
+  2-3       8    0x008      Firmware version string                 7 ASCII chars, e.g. "v1.01d5", byte 0x00F = 0
+  4-7      16    0x010      (unused)
+
+ Channel 1   (CHANNEL1_SETTING_OFFSET = 8)
+    8      32    0x020      Enable                                  0 off, 1 on
+    9      36    0x024      Display volt per division               V/div index of the display
+   10      40    0x028      Sample volt per division                V/div index used for sampling
+   11      44    0x02C      FFT enable                              always forced to 0 on load (since v1.00z3)
+   12      48    0x030      Coupling                                0 DC, 1 AC
+   13      52    0x034      Probe magnification                     index (x1 / x10 / x100 ...)
+   14      56    0x038      V_A                                     0 volt, 1 ampere
+   15      60    0x03C      Trace position on screen
+   16      64    0x040      Minimum measured                        (int32)
+   17      68    0x044      Maximum measured                        (int32)
+   18      72    0x048      Average measured                        (int32)
+   19      76    0x04C      RMS measured
+   20      80    0x050      Center value measured                   (int32)
+   21      84    0x054      Peak peak value measured                (int32)
+   22      88    0x058      Frequency valid
+   23      92    0x05C      Frequency determined
+   24      96    0x060      Average low time measured
+   25     100    0x064      Average high time measured
+   26     104    0x068      Average period time measured
+   27     108    0x06C      DC offset                               int16, sign extended to 32 bit
+   28     112    0x070      Invert                                  0 normal, 1 inverted
+29-31     116    0x074      (unused)
+
+ Channel 2   (CHANNEL2_SETTING_OFFSET = 32), same order as channel 1
+   32     128    0x080      Enable
+   33     132    0x084      Display volt per division
+   34     136    0x088      Sample volt per division
+   35     140    0x08C      FFT enable                              always forced to 0 on load
+   36     144    0x090      Coupling
+   37     148    0x094      Probe magnification
+   38     152    0x098      V_A
+   39     156    0x09C      Trace position on screen
+   40     160    0x0A0      Minimum measured
+   41     164    0x0A4      Maximum measured
+   42     168    0x0A8      Average measured
+   43     172    0x0AC      RMS measured
+   44     176    0x0B0      Center value measured
+   45     180    0x0B4      Peak peak value measured
+   46     184    0x0B8      Frequency valid
+   47     188    0x0BC      Frequency determined
+   48     192    0x0C0      Average low time measured
+   49     196    0x0C4      Average high time measured
+   50     200    0x0C8      Average period time measured
+   51     204    0x0CC      DC offset
+   52     208    0x0D0      Invert
+53-55     212    0x0D4      (unused)
+
+ Trigger / time base   (TRIGGER_SETTING_OFFSET = 56)
+   56     224    0x0E0      Time per division                       index
+   57     228    0x0E4      Sample rate                             index
+   58     232    0x0E8      Trigger mode                            0 auto, 1 single, 2 normal
+   59     236    0x0EC      Trigger edge
+   60     240    0x0F0      Trigger channel
+   61     244    0x0F4      Trigger level
+   62     248    0x0F8      Trigger horizontal position, HIGH 16 bits   int32 split in two words:
+   63     252    0x0FC      Trigger horizontal position, LOW 16 bits    pos = (w62 << 16) + w63
+   64     256    0x100      Trigger vertical position
+   65     260    0x104      Display have trigger                    disp_have_trigger
+   66     264    0x108      Display trigger index                   disp_trigger_index (sample index of the trigger)
+67-79     268    0x10C      (unused)
+
+ Other   (OTHER_SETTING_OFFSET = 80)
+   80     320    0x140      Move speed
+   81     324    0x144      Right menu state
+   82     328    0x148      Screen brightness
+   83     332    0x14C      Grid brightness
+   84     336    0x150      Always 50% trigger
+   85     340    0x154      X-Y display mode
+   86     344    0x158      Confirmation mode
+   87     348    0x15C      Long mode (roll)                        0 short time base, 1 long time base / roll
+   88     352    0x160      Average mode                            0 off, 1..4 = 2/4/8/16 records (0 if >= 5)
+   89     356    0x164      Trace mode (ACQ_trace)                  0 Linear, 1 Dots, 2 Peak, 3 Pro, 4 Auto,
+                                                                    5 Sin x, 6 Hi-Res (0 if >= 7)
+                                                                    (was "Long memory" in older versions)
+   90     360    0x168      Roll record: number of columns          logger roll only (v1.00z0), else 0;
+                                                                    used on load only when word 87 = 1
+   91     364    0x16C      Roll record: shown part                 columns right of the shown window, else 0
+92-119    368    0x170      (unused)
+
+ Cursors   (CURSOR_SETTING_OFFSET = 120)
+  120     480    0x1E0      Time cursors enable
+  121     484    0x1E4      Volt cursors enable
+  122     488    0x1E8      Time cursor 1 position
+  123     492    0x1EC      Time cursor 2 position
+  124     496    0x1F0      Volt cursor 1 position
+  125     500    0x1F4      Volt cursor 2 position
+  126     504    0x1F8      Lock cursors
+127-135   508    0x1FC      (unused)
+
+ Measurements   (MEASUREMENT_SETTING_OFFSET = 136)
+  136     544    0x220      Hide values                             CH1
+  137     548    0x224      Hide values                             CH2
+  138     552    0x228      Vmax enable                             CH1
+  139     556    0x22C      Vmin enable                             CH1
+  140     560    0x230      Vavg enable                             CH1
+  141     564    0x234      Vrms enable                             CH1
+  142     568    0x238      Vpp enable                              CH1
+  143     572    0x23C      Vp enable                               CH1
+  144     576    0x240      Freq enable                             CH1
+  145     580    0x244      Cycle enable                            CH1
+  146     584    0x248      Time+ enable                            CH1
+  147     588    0x24C      Time- enable                            CH1
+  148     592    0x250      Duty+ enable                            CH1
+  149     596    0x254      Duty- enable                            CH1
+  150     600    0x258      Vmax enable                             CH2
+  151     604    0x25C      Vmin enable                             CH2
+  152     608    0x260      Vavg enable                             CH2
+  153     612    0x264      Vrms enable                             CH2
+  154     616    0x268      Vpp enable                              CH2
+  155     620    0x26C      Vp enable                               CH2
+  156     624    0x270      Freq enable                             CH2
+  157     628    0x274      Cycle enable                            CH2
+  158     632    0x278      Time+ enable                            CH2
+  159     636    0x27C      Time- enable                            CH2
+  160     640    0x280      Duty+ enable                            CH2
+  161     644    0x284      Duty- enable                            CH2
+162-239   648    0x288      (unused, up to 0x3BF)
+
+
+REF files (.ref in \ref_scope\, logger roll REFs in \ref_roll\)   -   ref_and_math.c
+---------------------------------------------------------------------------------
+ Same 960 byte setup block, same file version and FW string in words 1..3, but:
+ - from byte 32 (word 8) the whole CHANNELSETTINGS struct of that REF is copied raw (memcpy), not the word list above;
+ - then ONE sample block of 16382 bytes (written SAMPLE_COUNT, read back REF_BUFFER_BYTES = 16380);
+ - checksum = setup words 1..239 + first 750 words of the REF buffer. File size 17342 bytes.
+
+
+Notes (code observations, nothing changed in the firmware)
+-----------------------------------------------------------
+ - channel1/2tracebuffer are uint32[4095] = 16380 bytes, but 16382 bytes are written and read: the last 2 bytes
+   of each block come from / go to the memory right after the buffer.
+ - Bode (.bod) and spectrum (.spc) files have their own formats (bode_file_write / spectrum_file_write).
+
+Changes against the previous text of this file
+----------------------------------------------
+ - setup is 960 bytes (240 words), not 800; samples start at 0x3C0, 16382 bytes per channel (not 3000 at 0x320 /
+   0xED8); file size 33724 bytes
+ - channel blocks: + DC offset and Invert (words 27/28 and 51/52)
+ - trigger horizontal position stored as two words (high / low 16 bits)
+ - other: word 89 = trace mode (not Long memory), + roll record words 90/91
+ - cursors at 480 (word 120), not 416; measurements at 544 (word 136), not 480
+ - checksum covers only the first 3000 samples per channel; record length not stored
+ Backup of the previous text: "waveform_file_format NEW.txt.bak_pred_v1.01d5"
