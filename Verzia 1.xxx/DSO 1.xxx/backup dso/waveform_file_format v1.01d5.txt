@@ -176,6 +176,10 @@ REF files (.ref in \ref_scope\, logger roll REFs in \ref_roll\)   -   ref_and_ma
  - checksum = setup words 1..239 + first 750 words of the REF buffer. File size 17342 bytes.
 
 
+CSV file (same name, extension .csv, when switched on in Settings > Files & USB): see "csv_file_format v1.01d5.txt".
+
+
+
 Notes (code observations, nothing changed in the firmware)
 -----------------------------------------------------------
  - channel1/2tracebuffer are uint32[4095] = 16380 bytes, but 16382 bytes are written and read: the last 2 bytes

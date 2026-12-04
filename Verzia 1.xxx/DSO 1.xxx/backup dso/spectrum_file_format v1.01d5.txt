@@ -1,0 +1,56 @@
+SPECTRUM FILE FORMAT (.spc in \spectrum\, REF slots in \ref_spec\refN.spc)   -   firmware v1.01d5, magic "SPC1"
+=================================================================================================================
+
+Source: spectrum.c  spectrum_file_write() / spectrum_file_read()   (SAVE SPEC / viewer)
+                    sp_ref_write() / sp_ref_read()                 (spectrum REF curves)
+                    spectrum_csv_write()                           (CSV next to it, when switched on)
+
+File layout (total 8216 bytes = 0x2018), all values little endian, no checksum
+-------------------------------------------------------------------------------
+   0x0000 - 0x0013      20 bytes   header (SPECTRUMFILEHEADER)
+   0x0014 - 0x1015    4098 bytes   CH1 table: 2049 x int16 (bins 0 .. 2048)
+   0x1016 - 0x2017    4098 bytes   CH2 table: 2049 x int16 (bins 0 .. 2048)
+
+ - The tables are always the full size for 4096 points (SP_N_MAX / 2 + 1 = 2049 bins), also when fewer FFT
+   points were used. Only bins 0 .. N/2 are valid, N = 1 << log2n (header byte 8); the rest is not used.
+ - Values: level of each bin in centi-dB (1/100 dB) as shown on the screen, i.e. after averaging / max hold.
+   Unit dBV, or dBA when the channel is set to ampere (V_A = 1). Example: -1234 = -12.34 dBV.
+ - The table of a channel that was not shown holds whatever it had last (not valid); use the channel / en1 / en2
+   bytes of the header to know which table is valid.
+ - Frequency of bin k:  f = k * fs / N   (firmware: sp_bin_mhz = (k * fs * 1000) >> log2n, in mHz)
+   Bin spacing (RBW of the FFT bins) = fs / N.
+
+Header (20 bytes)
+-----------------
+ Byte  Hex   Size     Name      Value
+ ----  ----  ------   -------   -----------------------------------------------------------------------------
+    0  0x00  uint32   magic     0x31435053 = "SPC1" (bytes 53 50 43 31)
+    4  0x04  uint32   fs        sample rate of the record in Sa/s (e.g. 200000000)
+    8  0x08  uint8    log2n     FFT points as power of 2: 8..12 = 256 / 512 / 1024 / 2048 / 4096
+    9  0x09  uint8    channel   0 CH1, 1 CH2, 2 CH1 + CH2
+   10  0x0A  uint8    window    0 Rect, 1 Hann, 2 Flat-top
+   11  0x0B  uint8    ref       Ref level index: 0..6 = +20 / +10 / 0 / -10 / -20 / -30 / -40 dBV (top of the plot)
+   12  0x0C  uint8    dbdiv     Scale index: 0..2 = 5 / 10 / 20 dB/div
+   13  0x0D  uint8    avg       Average index: 0 Off, 1 = 4, 2 = 16, 3 = 64, 4 = Max hold
+   14  0x0E  uint8    meas      readouts (MEASURES) bits: 0x01 peak frequency, 0x02 peak level, 0x04 THD,
+                                0x08 noise floor
+   15  0x0F  uint8    en1       CH1 enabled (0/1)
+   16  0x10  uint8    en2       CH2 enabled (0/1)
+   17  0x11  uint8    va1       CH1 unit: 0 volt (dBV), 1 ampere (dBA)
+   18  0x12  uint8    va2       CH2 unit: 0 volt (dBV), 1 ampere (dBA)
+   19  0x13  uint8    nu        not used, 0
+
+Load checks (spectrum_file_read): magic must be "SPC1", log2n 8..12 and fs != 0, otherwise the viewer shows
+"Waveform file version mismatch". Out of range channel / window / ref / dbdiv / avg are replaced by defaults
+(CH1, Hann, 0 dBV, 10 dB/div, 4).
+
+REF slot files (\ref_spec\refN.spc, N = 1..4)
+---------------------------------------------
+ Same layout and size. The header holds the REF curve's own fs, log2n and channel (0 or 1, never 2), en1 / en2
+ say which channel it is; window / ref / dbdiv / avg / meas are the current view settings. The table of the
+ other channel is filled with -20000 (-200 dB). On load, a "both channels" file is read as CH1.
+
+NOT in the file: the raw time record, V/div, time base, cursors, the scope settings. The spectrum settings
+themselves are in the settings sector 709 (SPECTRUM_SETTING_OFFSET 216, magic 0x5EC7), not in the file.
+
+CSV file (same name, extension .csv, when switched on in Settings > Files & USB): see "csv_file_format v1.01d5.txt".
