@@ -7,6 +7,8 @@ IMPORTANT: Install frst bootloader v0.8 or higer.
 
 For programing SPI flash use CH341 with 3.3V converter
 
+Programming using the F1C100 has not been tested, but it works on the AL3 SPI flash.
+
 3. The program rbf2bin finds the xxxx.rbf file, converts it and saves it as xxxx.bin
   1. Copy the rbf file to the program folder.
   2. Run rbf2bin
