@@ -1,0 +1,186 @@
+IR decoder files of the FNIRSI 1013D firmware (v1.01d8)
+=======================================================
+
+The IR decoder (protocol "IR" of the decoder window) has no protocol built into the firmware. It reads two kinds of
+text files from the SD card:
+
+  \chips\ir\protocols\*.txt   the IR protocols: how the marks and spaces make the bits and the fields
+  \chips\ir\*.txt             the remote controls: the protocol, the address and the names of the keys
+
+Both are read when the List opens, when the Proto / Remote window opens, and at the first decoding after the start.
+README.txt files are skipped. A file name has up to 30 characters and ends in .txt. Up to 16 protocol files and 40
+remote files are read; a file may have up to 8191 characters.
+
+Every line is KEY=value. A line starting with # is a comment, empty lines are skipped, blanks before the key and
+around the values are allowed. Upper / lower case of the keys and of the words (DISTANCE, LSB ...) does not matter.
+
+A file with an error stays in the lists of the Proto / Remote windows in red: "name: file error, <what>" (for
+example "bad BIT", "no CODING", "unknown key FOO", "DISTANCE needs STOP=1"). It cannot be chosen and Auto does not use
+it. A file without NAME is listed by its file name.
+
+
+1. Signal and terms
+-------------------
+
+CH1 (CH2 with Swap) is the output of an IR receiver (TSOP382xx and the like: idle high, low while the carrier comes)
+or the drive of the IR LED (idle low, the carrier pulses while sending). The decoder finds the idle level by itself
+(the level of the longest run of the record), so both work.
+
+  mark    the carrier is sent (receiver output low). With a probe on the LED the carrier pulses inside a mark are
+          joined (gaps shorter than 100 us) and counted: the Info column shows the carrier in kHz.
+  space   no carrier between two marks.
+  burst   marks with spaces up to 7 ms between them: one frame (or a repeat code). A longer space ends it.
+
+Marks shorter than 60 us are taken as noise. At least 20 kSa/s are needed (10 ms/div is good for a whole frame).
+Times in the protocol files are in microseconds (us), the nominal ones of the protocol. The decoder allows for the
+receiver: it makes marks longer and spaces shorter by up to about 150 us.
+
+
+2. Protocol files (\chips\ir\protocols\*.txt), all numbers decimal
+------------------------------------------------------------------
+
+NAME=text            the name in the lists, the Event column and the remotes' PROTO= (up to 11 characters; the first
+                     7 are kept in the settings to find the choice again)
+CODING=word          how the bits are sent:
+                       DISTANCE    a bit is a mark and the space after it: a short space 0, a long one 1 (NEC)
+                       WIDTH       a bit is the length of a mark: a short mark 0, a long one 1 (Sony)
+                       MANCHESTER  a bit is two halves of the same length, one mark and one space (RC5, RC6)
+LEADER=mark,space    the leader before the bits (no LEADER line: none, as RC5). A burst is this protocol only when
+                     its first mark and space are near these (30 % and 150 us)
+REPEAT=mark,space    the leader of a repeat code (a key held, NEC: 9000,2250): this leader and the stop mark. The row
+                     shows the values of the frame before it and the status Repeat
+BIT=a,b,c            DISTANCE: the mark of every bit, the space of a 0, the space of a 1
+                     WIDTH: the mark of a 0, the mark of a 1, the space after each mark
+                     The middle between the two lengths decides 0 or 1; lengths far off make the status Timing
+HALF=t               MANCHESTER: the length of a half bit
+ONE=MS / SM          MANCHESTER: a 1 is mark then space (MS, RC6) or space then mark (SM, RC5). Without a LEADER
+                     and with SM the frame's first half (a space) is the idle before it
+DOUBLE=n             MANCHESTER: bit n has halves of 2 t (the toggle bit of RC6)
+BITS=n[,n,n,n]       the bit counts of a good frame (up to 4 counts, up to 64 bits). Another count: status Timing
+ORDER=LSB / MSB      LSB: the first bit received is the lowest bit of a field (NEC, Sony); MSB: the highest (RC5, RC6)
+STOP=1               DISTANCE: a stop mark after the last bit (needed: without it the last space is not known)
+
+The fields, by the number of the bit received (0 = the first bit after the leader), length 1..16 bits:
+ADDR=start,len       the address (Value column, Addr format; the remote files' ADDR=)
+CMD=start,len        the command (Value column, Data format; the remote files' KEY=)  - needed
+EXT=start,len        an extension shown in the Info ("ext 0x3B", Sony 20 bit)
+MODE=start,len       a mode shown in the Info ("mode 0", RC6)
+TOGGLE=start,len     the toggle bit shown in the Info ("toggle 1"); a frame again with the same toggle is a repeat
+KEY@n=start,len      any field with @n after its name is used only for frames of n bits (Sony: ADDR=7,5 and
+                     ADDR@15=7,8); up to 4 variants a field
+CMDBIT=pos,shift[,INV]  the bit pos (inverted with INV) is added to the command as its bit shift (RC5X: 1,6,INV);
+                     up to 2 lines
+
+The checks (each passed one makes the protocol better for Auto, a failed one gives the status Check):
+INVERSE=a,b,len      bits a .. a+len-1 must be the inverse of bits b .. b+len-1 (NEC: 8,0,8 and 24,16,8)
+EQUAL=a,b,len        bits a .. must be the same as bits b .. (Samsung: the address byte twice, 8,0,8)
+FIXED=pos,value      bit pos must be value (0 / 1; RC5 / RC6 start bit: 0,1); up to 4 lines
+XOR=dest,len,s1,s2[,..]  bits dest .. dest+len-1 must be the XOR of the fields of len bits at s1, s2 .. (up to 6;
+                     Panasonic: the check byte 40,8,16,24,32 and the parity nibble 16,4,0,4,8,12)
+                     (up to 6 INVERSE / EQUAL / XOR lines)
+
+Auto: every good protocol file decodes the burst; the one with all bits right (BITS, timing), then the most checks
+passed and the fewest failed, then the leader nearest to its own is taken. A burst no protocol takes is one row
+"Unknown" with the number of marks and the first mark and space. NEC and NEC Ext: with the inverted address byte
+NEC passes one check more, without it NEC fails one, so Auto tells them apart.
+
+Example (the file nec.txt):
+  NAME=NEC
+  CODING=DISTANCE
+  LEADER=9000,4500
+  REPEAT=9000,2250
+  BIT=560,560,1690
+  BITS=32
+  ORDER=LSB
+  STOP=1
+  ADDR=0,8
+  CMD=16,8
+  INVERSE=8,0,8
+  INVERSE=24,16,8
+
+A new protocol, e.g. Panasonic (Kaseikyo, 48 bits; panasonic.txt):
+  NAME=Panasonic
+  CODING=DISTANCE
+  LEADER=3456,1728
+  BIT=432,432,1296
+  BITS=48
+  ORDER=LSB
+  STOP=1
+  EXT=0,16        (the manufacturer code, 0x2002 Panasonic)
+  ADDR=20,12
+  CMD=32,8
+  XOR=16,4,0,4,8,12
+  XOR=40,8,16,24,32
+
+The files of v1.01d8: jvc.txt, lg.txt (LG 28 bit), nec.txt, necext.txt (NEC Ext, 16 bit address), panasonic.txt
+(Kaseikyo 48 bit, also Denon / JVC / Mitsubishi Kaseikyo: the maker code in EXT), rc5.txt (RC5 / RC5X), rc6.txt
+(mode 0 21 bits, mode 6A 37 bits), rca.txt, samsung.txt, sharp.txt (Sharp / Denon 15 bit, no leader), sony.txt
+(12 / 15 / 20 bits). Each starts with comments of all keys. A repeat code that more protocols have (NEC, LG) goes to
+the protocol of the frame before it. Not done by the files: JVC's repeats (the frame without its leader) and the
+second, inverted frame of Sharp are shown as they come (Unknown / another command).
+
+
+3. Remote control files (\chips\ir\*.txt), numbers hex
+------------------------------------------------------
+
+NAME=text            the name in the remote list and in the Info column (up to 39 characters): the maker and the
+                     device, e.g. "Samsung TV"
+SHORT=text           up to 7 characters: the IR button of the List, kept in the settings
+CAT=text             the tab of the remote list (up to 11 characters, up to 6 tabs; none: "Other")
+PROTO=name           the NAME of a protocol file
+ADDR=hex             the address as the Value column shows it (HEX)
+KEY=hex,name         a key: its command (hex) and name (up to 15 characters); up to 64 keys
+
+Example (samtv.txt):
+  NAME=Samsung TV
+  SHORT=SAMTV
+  CAT=TV
+  PROTO=Samsung
+  ADDR=07
+  KEY=02,Power
+  KEY=07,Vol+
+
+The choices: the IR button of the List (its two lines: the protocol, the remote) and the Protocol / Remote rows of
+the decoder window open one window over the whole screen: left the protocol (Auto, Off, the files), right the remote
+control (its tabs, Auto, Off, the files), each in its own frame; a tap takes a row, Close ends.
+
+Remote choice:
+  Auto   the first remote (in name order) with the frame's protocol and address; when more remotes have them the
+         Info shows "+n" after its SHORT name
+  Off    no key names
+  a file only that remote
+
+The samples of v1.01d8: kit21.txt (21 key NEC remote of the Arduino kits), lgtv.txt (LG TV, NEC 04), panatv.txt
+(Panasonic TV, address 008), rc5tv.txt (Philips TV, RC5 address 0), samtv.txt (Samsung TV, address 07), sonytv.txt
+(Sony TV, SIRC 12 bit, device 1), toshtv.txt (Toshiba TV, NEC 40). They are written from memory of the public command
+tables (not copied from a remote database) and not checked with real remotes, except Panasonic Power 3D.
+
+Making your own: choose the protocol (or Auto), press each key in turn, Save the List: the Value column of the saved
+file (\decoder\ir\IR_....txt) has the address and command of each key in the Addr / Data format. Write ADDR= and one
+KEY= line for each command.
+
+
+4. Off (no decoding)
+--------------------
+
+Off lists every mark (MARK, pink) and every space between two marks of a burst (SPACE, blue) with its length. Above
+the trace the marks are pink boxes one row above the blue boxes of the spaces, each with its length and unit
+("560us", "4.5ms"). A box is at least as wide as its text: over a long mark / space it is centred, a short one is
+wider to the sides (2 px from the box before it of the same colour); when the trace is so dense that it would leave
+its mark / space, the box is as wide as it without the text (a shorter time/div shows the numbers).
+
+
+5. Where the names are shown
+----------------------------
+
+List, Info column: "Vol+ (repeat), Samsung TV +1, 38.0 kHz"; "Not defined, Panasonic TV, ..." when the remote is
+known but its file has no KEY= for the command (add it: KEY=<command hex>,<name>) (key, remote, other remotes with the address, carrier), then
+the protocol's details (bits when there are more counts, mode, ext, toggle). Save / CSV: the same text in the Info
+field, the header has "IR protocol" and "IR remote". Watch view: one row a protocol and address, the last key's name
+(or command). Labels above the trace: the key's name instead of address:command when the Names button of the decoder
+window is on (yellow). Decoder window Trigger: Off, an address, a key (from the record and the remote files): RUN
+stops when such a frame comes.
+
+Settings (SD sector 711): word 192 protocol (0 Auto, 1 Off, 2 a file), 193..196 its NAME (7 characters), 197 remote
+(0 Auto, 1 Off, 2 a file), 198..201 its SHORT, 202 Names, 203 trigger (0 off, 1 address, 2 key), 204 its protocol,
+205 address, 206 command.
