@@ -1,6 +1,6 @@
 No one is responsible for anything, you do everything at your own risk.
 
-IMPORTANT: Install frst bootloader v0.8 or higer. 
+IMPORTANT: Install frst bootloader v0.8 or higer. US TD4 NOT TD5!!!!!!
 
 1. FPGA AL3S10 directory with project - Anlogic TD
 2. fpga-1013D-1-zb25vq80.bin - original FNIRSI FPGA firmware for SPI flash
