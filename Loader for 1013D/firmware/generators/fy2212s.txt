@@ -1,0 +1,81 @@
+# FeelTech FY2212S (FY2200S Series Communication Protocol Rev. 2.8, 2014-09-12)
+# 9600 Bd 8N1, every command ends with LF (0x0A), max. 15 characters with the LF.
+# Chip in the generator: PL2303 (067B:2303), found by usb=auto.
+# Read back (protocol): only cf (frequency CH1), cd (duty CH1), ct (sweep time), ce (external frequency),
+# cc (counter). Amplitude, offset, wave and the whole CH2 can only be set.
+# Tested (Dusan 10. 12. 2026): ce switches the generator to the external frequency meter, cc to the counter,
+# bw / dw back to the generator. Do NOT send the FY2300 commands (RMx).
+name=FY2212S
+usb=auto
+baud=9600
+format=8N1
+eol=\n
+reply=none
+delay=50
+timeout=300
+max_len=15
+channels=2
+freq_max=12000000
+# v1.01g9: amplitude and offset in steps of 0.1 V (ranges in mV, check them in the manual of your unit)
+ampl_step=100
+ampl_min=0
+ampl_max=20000
+offs_step=100
+offs_min=-10000
+offs_max=10000
+waves=Sine:0,Triangle:1,Square:2
+query=a
+# v1.01h1: no output on / off command in the protocol: the on / off switch of the menu is hidden
+power=0
+
+[ch1]
+# main generator (b...)
+wave=bw{wave}
+freq=bf{freq_chz:%09d}
+ampl=ba{ampl_v:%.1f}
+offset=bo{offs_v:%.1f}
+duty=bd{duty:%02d}
+read_freq=cf
+read_freq_reply=cf{freq_chz}
+read_duty=cd
+read_duty_reply=cd{duty}
+
+[ch2]
+# auxiliary generator (d...), dp = phase against the main one
+wave=dw{wave}
+freq=df{freq_chz:%09d}
+ampl=da{ampl_v:%.1f}
+offset=do{offs_v:%.1f}
+duty=dd{duty:%02d}
+phase=dp{phase}
+
+# Side panel of the generator menu (v1.01g5, two columns since v1.01g6)
+[memory]
+# 0 = loaded at power on, 1 / 2 = sweep begin / end (set in the Sweep group), 3..19 = user positions
+count=20
+special=0:Power on parameters
+user_from=3
+save=bs{n}
+load=bl{n}
+# Save of position 0 (Power on parameters) asks first
+confirm=0
+# names of positions (v1.01h2: choose a number, then tap the yellow name box; empty = delete), e.g. name3=1 kHz test
+
+[group Sweep]
+color=green
+# v1.01g7: Begin / End = frequency into memory 1 / 2 (bf, bs1 / bs2), then the menu frequency back (bf)
+value Begin=Hz|bf{val_chz:%09d};bs1;bf{freq_chz:%09d}
+value End=Hz|bf{val_chz:%09d};bs2;bf{freq_chz:%09d}
+# Time in seconds (bt, 2 digits), read with ct when the generator is connected
+value Time=s|bt{val:%02d}|ct|ct{count}
+toggle Sweep=br1|br0|Run|Stop
+toggle Mode=bm1|bm0|Log|Lin
+
+[group Measure]
+color=orange
+# one at a time; switching off (and closing the menu) sends bw{wave}: back to the generator mode
+exclusive=1
+monitor External freq=ce|ce{freq_chz}|switch
+monitor Counter=cc|cc{count}|switch
+monitor_off=bw{wave}
+button Counter reset=bc

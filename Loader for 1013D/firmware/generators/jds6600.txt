@@ -1,0 +1,77 @@
+# Joy-IT / Koolertron JDS6600 (sources: on1arf/jds6600_python registers.txt and jds6600.py 2018, EEVblog translation
+# of the Chinese manual). 115200 Bd 8N1, commands ":w<reg>=<data>." + LF, a write is answered ":ok", a read
+# ":r<reg>=0." is answered ":r<reg>=<value>.".
+# v1.01h3: new profile, NOT tested with a real generator. CHECK on the instrument:
+# - on / off switches both channels together (register 20 holds CH1,CH2)
+# - offset is not in the menu: the generator wants offset*100 + 1000 (1000 = 0 V), the scope cannot compute that
+# - duty: register 29/30 in 0.1 %, sent as {duty}0 (50 % -> 500); phase: register 31 in 0.1 degree ({phase}0)
+# - measured frequency: register 82 read in mHz (high resolution); if it shows nonsense try r81 (0.1 Hz)
+name=JDS6600
+usb=auto
+baud=115200
+format=8N1
+eol=\n
+reply=line
+timeout=300
+delay=50
+channels=2
+waves=Sine:0,Square:1,Pulse:2,Triangle:3,PartialSine:4,CMOS:5,DC:6,HalfWave:7,FullWave:8,PosLadder:9,NegLadder:10,Noise:11,ExpRise:12,ExpDecay:13,MultiTone:14,Sinc:15,Lorenz:16
+freq_max=60000000
+ampl_max=20000
+query=:r00=0.
+
+[ch1]
+on=:w20=1,1.
+off=:w20=0,0.
+wave=:w21={wave}.
+freq=:w23={freq_chz},0.
+ampl=:w25={ampl_mv}.
+duty=:w29={duty}0.
+read_freq=:r23=0.
+read_freq_reply=:r23={freq_chz}
+read_ampl=:r25=0.
+read_ampl_reply=:r25={ampl_mv}
+
+[ch2]
+on=:w20=1,1.
+off=:w20=0,0.
+wave=:w22={wave}.
+freq=:w24={freq_chz},0.
+ampl=:w26={ampl_mv}.
+duty=:w30={duty}0.
+phase=:w31={phase}0.
+read_freq=:r24=0.
+read_freq_reply=:r24={freq_chz}
+read_ampl=:r26=0.
+read_ampl_reply=:r26={ampl_mv}
+
+# Side panel of the generator menu (v1.01h3)
+[memory]
+# registers 70 / 71: save / load profile 0..99; profile 0 is loaded at power on
+count=20
+special=0:Power on parameters
+user_from=1
+save=:w70={n}.
+load=:w71={n}.
+confirm=0
+# names of positions: choose a number, then tap the yellow name box (empty = delete), e.g. name1=1 kHz test
+
+[group Sweep]
+color=green
+# register 33 = 6: sweep CH1 screen; 40 / 41 start / end in 0.01 Hz, 42 time in 0.1 s, 44 mode, 32 = 0,1,0,0 run
+value Begin=Hz|:w33=6.;:w40={val_chz}.
+value End=Hz|:w33=6.;:w41={val_chz}.
+value Time=s|:w42={val}0.
+toggle Sweep=:w32=0,1,0,0.|:w32=0,0,0,0.|Run|Stop
+toggle Mode=:w44=1.|:w44=0.|Log|Lin
+
+[group Measure]
+color=orange
+exclusive=1
+# register 33: 4 = measure screen, 5 = counter screen, 0 = back to the wave of CH1
+monitor External freq=:r82=0.|:r82={freq_mhz}|switch
+monitor Counter=:r80=0.|:r80={count}|switch
+monitor_off=:w33=0.
+button Freq meter mode=:w33=4.
+button Counter mode=:w33=5.
+button Counter reset=:w39=0.

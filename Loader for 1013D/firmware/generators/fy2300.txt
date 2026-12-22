@@ -1,0 +1,71 @@
+# FeelTech FY2300 series (source: FY2300 Serial communication protocol Rev 1.2). Same W / R command letters as the
+# FY6600 / FY6900, but 9600 Bd 8N1, every command ends with LF, max. 18 characters with the LF.
+# v1.01h3: new profile, NOT tested with a real generator. CHECK on the instrument:
+# - whether a set command is answered (not written in the protocol; reply=none here)
+# - number of memory positions (USN / ULN, position 1 is loaded at power on)
+# - whether RCF / RCC need the measure screen of the generator; RCF is in Hz with the gate time 1 s
+name=FY2300
+usb=auto
+baud=9600
+format=8N1
+eol=\n
+reply=none
+timeout=300
+delay=50
+max_len=18
+channels=2
+waves=Sine:0,Rectangle:1,Triangle:2,Rise saw:3,Fall saw:4,Step tri:5,Noise:22,ECG:23,Trapezoid:24,Sinc:25,Narrow:26,AM:28,FM:29
+query=UMO
+ampl_max=20000
+
+[ch1]
+on=WMN1
+off=WMN0
+wave=WMW{wave:%02u}
+freq=WMF{freq_uhz:%014u}
+ampl=WMA{ampl_v:%.2f}
+offset=WMO{offs_v:%.2f}
+duty=WMD{duty:%.1f}
+phase=WMP{phase}
+# RMF answers the frequency in Hz
+read_freq=RMF
+read_freq_reply={freq_hz}
+
+[ch2]
+on=WFN1
+off=WFN0
+wave=WFW{wave:%02u}
+freq=WFF{freq_uhz:%014u}
+ampl=WFA{ampl_v:%.2f}
+offset=WFO{offs_v:%.2f}
+duty=WFD{duty:%.1f}
+phase=WFP{phase}
+read_freq=RFF
+read_freq_reply={freq_hz}
+
+# Side panel of the generator menu (v1.01h3)
+[memory]
+count=21
+special=1:Power on parameters
+user_from=2
+save=USN{n:%02u}
+load=ULN{n:%02u}
+confirm=1
+# names of positions: choose a number, then tap the yellow name box (empty = delete), e.g. name2=1 kHz test
+
+[group Sweep]
+color=green
+# frequency sweep (SOB0), start / end in Hz, time in seconds
+value Begin=Hz|SOB0;SST{val}.00
+value End=Hz|SOB0;SEN{val}.00
+value Time=s|STI{val}
+toggle Sweep=SBE1|SBE0|Run|Stop
+toggle Mode=SMO1|SMO0|Log|Lin
+
+[group Measure]
+color=orange
+exclusive=1
+monitor External freq=RCF|{freq_hz}|switch
+monitor Counter=RCC|{count}|switch
+button Counter reset=WCZ0
+button Gate 1 s=WCG0
